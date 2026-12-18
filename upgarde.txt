@@ -1,0 +1,32 @@
+Read CLAUDE.md and inspect the existing main.py and index.html. Add Android 11+ Wireless Debugging pairing support (`adb pair`) to both the backend API and the Dashboard UI.
+
+Requirements:
+
+1. Backend (`main.py`):
+   - Add a Pydantic model `PairRequest`:
+     - `ip: str` (e.g., "192.168.0.160")
+     - `pairing_port: int` (the port shown on the Android "Pair device with pairing code" screen)
+     - `pairing_code: str` (6-digit code)
+     - `connect_port: Optional[int] = 5555` (port to connect after pairing; optional)
+     - `label: Optional[str] = ""` (friendly name to save in SQLite)
+   - Add `POST /wifi/pair` endpoint:
+     - Validate `ip`, `pairing_port` (1-65535), and 6-digit `pairing_code`.
+     - Run `adb pair <ip>:<pairing_port> <pairing_code>` using `asyncio.to_thread()` and `run_adb()` with a `timeout=10`.
+     - Log the result (`PAIR_SUCCESS` or `PAIR_FAILED`) into `connection_logs` in SQLite.
+     - If pairing succeeds AND `connect_port` is provided, immediately insert/update `<ip>:<connect_port>` in the `devices` table (with `enabled=1` and `label`) and trigger `reconnect_wifi_device()` to connect it right away.
+     - Return JSON with `paired: bool`, `target`, `pair_message`, and optional `connect_result`.
+
+2. Frontend (`index.html`):
+   - Add a "Pair Android 11+" button in the header (next to "Reconnect ทั้งหมด") that opens a clean dark-themed modal (matching the existing Tailwind Slate theme).
+   - Modal form fields:
+     - IP Address (e.g. `192.168.0.160`)
+     - Pairing Port (number, required)
+     - Pairing Code (6 digits, required)
+     - Connect Port (number, default `5555`, note that users can check the main Wireless debugging screen for the actual port)
+     - Label (optional, e.g. `Android 11+ #1`)
+   - On submit, call `POST /wifi/pair`, show a loading state on the button, display the result via `showToast()`, close the modal on success, and call `loadAll()`.
+   - Keep the UI in a single `index.html` file with no external build tools.
+
+3. Verification:
+   - Run `python -m py_compile main.py` to ensure there are no syntax errors.
+   - Briefly summarize the changes and how to test `POST /wifi/pair`.

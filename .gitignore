@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+adb_devices.db
+server.log
+*.log
+.venv/
+venv/

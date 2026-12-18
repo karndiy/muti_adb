@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-ADB Wi-Fi Watchdog</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+  .toast-in { animation: toastIn .2s ease-out; }
+  @keyframes toastIn { from { transform: translateY(-8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  .modal-backdrop { backdrop-filter: blur(2px); }
+</style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 w-[90vw] max-w-sm"></div>
+
+  <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur border-b border-slate-800">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <h1 class="text-lg font-semibold flex items-center gap-2">
+        <span>📡</span> Multi-ADB Wi-Fi Watchdog
+      </h1>
+      <div class="flex items-center gap-2">
+        <button id="btnReconnectAll"
+          class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium transition disabled:opacity-50">
+          🔄 Reconnect ทั้งหมด
+        </button>
+        <button id="btnOpenPair"
+          class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium transition">
+          🔗 Pair Android 11+
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6 space-y-6">
+
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-3">Add Device</h2>
+      <form id="formAddDevice" class="flex flex-wrap gap-2">
+        <input id="addTarget" required placeholder="IP[:Port] e.g. 192.168.0.160"
+          class="flex-1 min-w-[180px] bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <input id="addLabel" placeholder="Label (optional)"
+          class="flex-1 min-w-[140px] bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium transition">+ Add</button>
+      </form>
+    </section>
+
+    <section>
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide">Devices</h2>
+        <span id="deviceCount" class="text-xs text-slate-500"></span>
+      </div>
+      <div id="deviceList" class="grid gap-3 sm:grid-cols-2"></div>
+    </section>
+
+    <section>
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide">Live ADB Connections</h2>
+        <span class="text-xs text-slate-500">everything <code class="text-slate-400">adb devices</code> currently sees</span>
+      </div>
+      <div id="liveList" class="grid gap-3 sm:grid-cols-2"></div>
+    </section>
+
+    <section>
+      <h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-3">Recent Connection Logs</h2>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-x-auto">
+        <table class="w-full text-xs sm:text-sm">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="text-left px-3 py-2">Time</th>
+              <th class="text-left px-3 py-2">Target</th>
+              <th class="text-left px-3 py-2">Event</th>
+              <th class="text-left px-3 py-2">State</th>
+              <th class="text-left px-3 py-2">Message</th>
+            </tr>
+          </thead>
+          <tbody id="logsBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Pair Android 11+ Modal -->
+  <div id="pairModal" class="fixed inset-0 z-40 hidden items-center justify-center modal-backdrop bg-black/60 px-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-semibold">Pair Android 11+ (Wireless Debugging)</h3>
+        <button id="btnClosePair" class="text-slate-400 hover:text-slate-200 text-lg leading-none">✕</button>
+      </div>
+      <form id="formPair" class="space-y-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">IP Address</label>
+          <input id="pairIp" required placeholder="192.168.0.160"
+            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Pairing Port</label>
+            <input id="pairPort" type="number" required min="1" max="65535" placeholder="37251"
+              class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Pairing Code</label>
+            <input id="pairCode" required maxlength="6" pattern="\d{6}" inputmode="numeric" placeholder="123456"
+              class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Connect Port</label>
+            <input id="pairConnectPort" type="number" value="5555"
+              class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <p class="text-[11px] text-slate-500 mt-1">Check the main Wireless debugging screen for the actual port.</p>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Label (optional)</label>
+            <input id="pairLabel" placeholder="Android 11+ #1"
+              class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          </div>
+        </div>
+        <button id="btnSubmitPair" type="submit"
+          class="w-full mt-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium transition disabled:opacity-50 disabled:cursor-not-allowed">
+          Pair Device
+        </button>
+      </form>
+    </div>
+  </div>
+
+<script>
+function showToast(message, type = "info") {
+  const colors = {
+    success: "bg-emerald-600",
+    error: "bg-rose-600",
+    info: "bg-slate-700",
+  };
+  const container = document.getElementById("toastContainer");
+  const el = document.createElement("div");
+  el.className = `toast-in ${colors[type] || colors.info} text-white text-sm rounded-lg px-4 py-2.5 shadow-lg`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.transition = "opacity .3s";
+    el.style.opacity = "0";
+    setTimeout(() => el.remove(), 300);
+  }, 3500);
+}
+
+function stateBadge(state) {
+  const map = {
+    device: ["bg-emerald-500/15", "text-emerald-400", "border-emerald-500/30", "Online"],
+    offline: ["bg-amber-500/15", "text-amber-400", "border-amber-500/30", "Offline"],
+    unauthorized: ["bg-orange-500/15", "text-orange-400", "border-orange-500/30", "Unauthorized"],
+    disconnected: ["bg-rose-500/15", "text-rose-400", "border-rose-500/30", "Disconnected"],
+  };
+  const [bg, text, border, label] = map[state] || ["bg-slate-500/15", "text-slate-400", "border-slate-500/30", state || "Unknown"];
+  return `<span class="text-xs px-2 py-0.5 rounded-full border ${bg} ${text} ${border}">${label}</span>`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+function renderDeviceCard(d) {
+  return `
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <p class="font-medium text-sm">${escapeHtml(d.label || d.target)}</p>
+          <p class="text-xs text-slate-500">${escapeHtml(d.target)}</p>
+        </div>
+        ${stateBadge(d.last_state)}
+      </div>
+      <div class="flex items-center justify-between text-xs text-slate-500">
+        <span>Updated ${escapeHtml(d.updated_at || "-")}</span>
+        <label class="inline-flex items-center gap-1 cursor-pointer select-none">
+          <input type="checkbox" class="toggleEnabled accent-indigo-500" data-target="${escapeHtml(d.target)}" ${d.enabled ? "checked" : ""}>
+          Watch
+        </label>
+      </div>
+      <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-800">
+        <button class="btnScrcpyStart text-xs px-2.5 py-1.5 rounded-lg bg-indigo-600/80 hover:bg-indigo-600" data-target="${escapeHtml(d.target)}">▶ scrcpy</button>
+        <button class="btnScrcpyStop text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700" data-target="${escapeHtml(d.target)}">■ Stop</button>
+        <button class="btnOpenChrome text-xs px-2.5 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-600" data-target="${escapeHtml(d.target)}">🌐 Chrome</button>
+        <button class="btnDelete text-xs px-2.5 py-1.5 rounded-lg bg-rose-600/20 text-rose-400 hover:bg-rose-600/30 ml-auto" data-target="${escapeHtml(d.target)}">🗑 Remove</button>
+      </div>
+    </div>`;
+}
+
+async function loadDevices() {
+  const data = await api("/wifi/devices");
+  const list = document.getElementById("deviceList");
+  const devices = data.devices || [];
+  document.getElementById("deviceCount").textContent = `${devices.length} device(s)`;
+  if (!devices.length) {
+    list.innerHTML = `<p class="text-sm text-slate-500 col-span-full">No devices yet. Add one above or pair an Android 11+ device.</p>`;
+    return;
+  }
+  list.innerHTML = devices.map(renderDeviceCard).join("");
+}
+
+function renderLiveCard(d) {
+  const name = d.model ? d.model.replace(/_/g, " ") : d.target;
+  return `
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <p class="font-medium text-sm">${escapeHtml(name)}</p>
+          <p class="text-xs text-slate-500 break-all">${escapeHtml(d.target)}</p>
+        </div>
+        ${stateBadge(d.state)}
+      </div>
+      <div class="flex items-center justify-between text-xs text-slate-500">
+        <span>${d.product ? "product:" + escapeHtml(d.product) : ""}</span>
+        <span class="${d.tracked ? "text-indigo-400" : "text-slate-500"}">${d.tracked ? "✓ tracked" : "untracked"}</span>
+      </div>
+      <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-800">
+        <button class="btnScrcpyStart text-xs px-2.5 py-1.5 rounded-lg bg-indigo-600/80 hover:bg-indigo-600" data-target="${escapeHtml(d.target)}">▶ scrcpy</button>
+        <button class="btnScrcpyStop text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700" data-target="${escapeHtml(d.target)}">■ Stop</button>
+        <button class="btnOpenChrome text-xs px-2.5 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-600" data-target="${escapeHtml(d.target)}">🌐 Chrome</button>
+        ${d.tracked ? "" : `<button class="btnTrack text-xs px-2.5 py-1.5 rounded-lg bg-emerald-600/80 hover:bg-emerald-600 ml-auto" data-target="${escapeHtml(d.target)}" data-label="${escapeHtml(name)}">+ Track</button>`}
+      </div>
+    </div>`;
+}
+
+async function loadLive() {
+  const data = await api("/adb/live");
+  const list = document.getElementById("liveList");
+  const live = data.devices || [];
+  if (!live.length) {
+    list.innerHTML = `<p class="text-sm text-slate-500 col-span-full">No live adb connections right now.</p>`;
+    return;
+  }
+  list.innerHTML = live.map(renderLiveCard).join("");
+}
+
+async function loadLogs() {
+  const data = await api("/wifi/logs?limit=50");
+  const body = document.getElementById("logsBody");
+  const logs = data.logs || [];
+  if (!logs.length) {
+    body.innerHTML = `<tr><td colspan="5" class="px-3 py-4 text-center text-slate-500">No logs yet</td></tr>`;
+    return;
+  }
+  body.innerHTML = logs.map(l => `
+    <tr class="border-b border-slate-800/60">
+      <td class="px-3 py-2 whitespace-nowrap text-slate-400">${escapeHtml(l.created_at)}</td>
+      <td class="px-3 py-2 whitespace-nowrap">${escapeHtml(l.target)}</td>
+      <td class="px-3 py-2 whitespace-nowrap">${escapeHtml(l.event)}</td>
+      <td class="px-3 py-2 whitespace-nowrap">${escapeHtml(l.prev_state || "-")} &rarr; ${escapeHtml(l.new_state || "-")}</td>
+      <td class="px-3 py-2 text-slate-400">${escapeHtml(l.message || "")}</td>
+    </tr>`).join("");
+}
+
+async function loadAll() {
+  try {
+    await Promise.all([loadDevices(), loadLive(), loadLogs()]);
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function openChromeOn(target) {
+  const url = window.prompt("Open URL in Chrome on this device:", "http://netappz.local");
+  if (!url) return;
+  const result = await api(`/device/${encodeURIComponent(target)}/open-url`, {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+  showToast(result.opened ? `Opened ${url} on ${target}` : (result.message || "Failed to open URL"), result.opened ? "success" : "error");
+}
+
+document.getElementById("formAddDevice").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const target = document.getElementById("addTarget").value.trim();
+  const label = document.getElementById("addLabel").value.trim();
+  if (!target) return;
+  try {
+    await api("/wifi/devices", { method: "POST", body: JSON.stringify({ target, label }) });
+    showToast(`Added ${target}`, "success");
+    e.target.reset();
+    loadAll();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+document.getElementById("deviceList").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const target = btn.dataset.target;
+  btn.disabled = true;
+  try {
+    if (btn.classList.contains("btnScrcpyStart")) {
+      const result = await api(`/scrcpy/start/${encodeURIComponent(target)}`, { method: "POST" });
+      showToast(result.message || `scrcpy started for ${target}`, result.started ? "success" : "info");
+    } else if (btn.classList.contains("btnScrcpyStop")) {
+      const result = await api(`/scrcpy/stop/${encodeURIComponent(target)}`, { method: "POST" });
+      showToast(result.message || `scrcpy stopped for ${target}`, "info");
+    } else if (btn.classList.contains("btnOpenChrome")) {
+      await openChromeOn(target);
+    } else if (btn.classList.contains("btnDelete")) {
+      if (!confirm(`Remove ${target}?`)) { btn.disabled = false; return; }
+      await api(`/wifi/devices/${encodeURIComponent(target)}`, { method: "DELETE" });
+      showToast(`Removed ${target}`, "success");
+      loadAll();
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("liveList").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const target = btn.dataset.target;
+  btn.disabled = true;
+  try {
+    if (btn.classList.contains("btnScrcpyStart")) {
+      const result = await api(`/scrcpy/start/${encodeURIComponent(target)}`, { method: "POST" });
+      showToast(result.message || `scrcpy started for ${target}`, result.started ? "success" : "info");
+    } else if (btn.classList.contains("btnScrcpyStop")) {
+      const result = await api(`/scrcpy/stop/${encodeURIComponent(target)}`, { method: "POST" });
+      showToast(result.message || `scrcpy stopped for ${target}`, "info");
+    } else if (btn.classList.contains("btnOpenChrome")) {
+      await openChromeOn(target);
+    } else if (btn.classList.contains("btnTrack")) {
+      const label = btn.dataset.label || "";
+      await api("/wifi/devices", { method: "POST", body: JSON.stringify({ target, label }) });
+      showToast(`Tracking ${target}`, "success");
+      loadAll();
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("deviceList").addEventListener("change", async (e) => {
+  if (!e.target.classList.contains("toggleEnabled")) return;
+  const target = e.target.dataset.target;
+  const enabled = e.target.checked;
+  try {
+    await api(`/wifi/devices/${encodeURIComponent(target)}/toggle?enabled=${enabled}`, { method: "PATCH" });
+    showToast(`${enabled ? "Watching" : "Paused"} ${target}`, "info");
+  } catch (err) {
+    showToast(err.message, "error");
+    e.target.checked = !enabled;
+  }
+});
+
+document.getElementById("btnReconnectAll").addEventListener("click", async () => {
+  const btn = document.getElementById("btnReconnectAll");
+  btn.disabled = true;
+  try {
+    await api("/wifi/reconnect-now", { method: "POST" });
+    showToast("Reconnect triggered for all watched devices", "success");
+    loadAll();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// --- Pair Android 11+ modal ---
+const pairModal = document.getElementById("pairModal");
+
+function openPairModal() {
+  pairModal.classList.remove("hidden");
+  pairModal.classList.add("flex");
+}
+function closePairModal() {
+  pairModal.classList.add("hidden");
+  pairModal.classList.remove("flex");
+}
+
+document.getElementById("btnOpenPair").addEventListener("click", openPairModal);
+document.getElementById("btnClosePair").addEventListener("click", closePairModal);
+pairModal.addEventListener("click", (e) => { if (e.target === pairModal) closePairModal(); });
+
+document.getElementById("formPair").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("btnSubmitPair");
+  const payload = {
+    ip: document.getElementById("pairIp").value.trim(),
+    pairing_port: parseInt(document.getElementById("pairPort").value, 10),
+    pairing_code: document.getElementById("pairCode").value.trim(),
+    connect_port: parseInt(document.getElementById("pairConnectPort").value, 10) || 5555,
+    label: document.getElementById("pairLabel").value.trim(),
+  };
+
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Pairing…";
+  try {
+    const result = await api("/wifi/pair", { method: "POST", body: JSON.stringify(payload) });
+    if (result.paired) {
+      showToast(result.pair_message || `Paired ${result.target}`, "success");
+      document.getElementById("formPair").reset();
+      document.getElementById("pairConnectPort").value = 5555;
+      closePairModal();
+      loadAll();
+    } else {
+      showToast(result.pair_message || "Pairing failed", "error");
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+});
+
+loadAll();
+setInterval(loadAll, 5000);
+</script>
+</body>
+</html>
